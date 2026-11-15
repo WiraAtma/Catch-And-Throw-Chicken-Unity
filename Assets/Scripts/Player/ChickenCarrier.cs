@@ -119,6 +119,14 @@ public class ChickenCarrier : MonoBehaviour
             AudioHelper.Instance.PlaySFX(throwClip, throwVolume);
     }
 
+    public void DropChicken()
+    {
+        if (carried == null) return;
+
+        carried.Drop();
+        carried = null;
+    }
+
     private void OnGUI()
     {
         if (!showDebug) return;

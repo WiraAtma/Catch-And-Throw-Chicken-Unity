@@ -1,24 +1,18 @@
 using UnityEngine;
-using UnityEngine.InputSystem; // New Input System
+using UnityEngine.InputSystem;
 
-/// <summary>
-/// Third-person player controller ala Fall Guys.
-/// - WASD  : gerak relatif terhadap arah kamera
-/// - Space : lompat (coyote time + jump buffer)
-/// Ground check memakai titik kontak collision (tidak bergantung layer / scale).
-/// </summary>
 [RequireComponent(typeof(Rigidbody), typeof(CapsuleCollider))]
 public class PlayerController : MonoBehaviour
 {
     [Header("Movement")]
     [SerializeField] private float moveSpeed = 15f;
-    [SerializeField] private float groundAcceleration = 80f;  // makin besar = makin responsif
-    [SerializeField] private float groundDeceleration = 100f; // makin besar = berhenti makin cepat (anti licin)
+    [SerializeField] private float groundAcceleration = 80f;
+    [SerializeField] private float groundDeceleration = 100f;
     [Range(0.1f, 1f)]
-    [SerializeField] private float airSpeedMultiplier = 0.6f; // kecepatan maju di udara = 60% kecepatan jalan
+    [SerializeField] private float airSpeedMultiplier = 0.6f;
     [SerializeField] private float airAcceleration = 30f;
-    [SerializeField] private float airDeceleration = 10f;     // kecil = momentum terjaga di udara
-    [SerializeField] private float turnSpeed = 720f;          // derajat/detik
+    [SerializeField] private float airDeceleration = 10f;
+    [SerializeField] private float turnSpeed = 720f;
 
     [Header("Jump")]
     [SerializeField] private float jumpHeight = 2f;
@@ -28,20 +22,33 @@ public class PlayerController : MonoBehaviour
 
     [Header("Ground")]
     [Range(0f, 1f)]
-    [SerializeField] private float minGroundNormalY = 0.6f;   // 0.6 ≈ kemiringan maks ~53°
+    [SerializeField] private float minGroundNormalY = 0.6f;
 
     [Header("Input")]
-    [Tooltip("true = input gerak (WASD + Space) aktif. false = semua input gerak diblokir (READY/GO, End game, modal).")]
     public bool isMoving = true;
 
+    [Header("Knockback")]
+    [SerializeField] private Transform visual;
+    [Range(0f, 1f)]
+    [SerializeField] private float fallStrengthThreshold = 0.5f;
+    [SerializeField] private float staggerAngleMin = 15f;
+    [SerializeField] private float staggerAngleMax = 45f;
+    [SerializeField] private float staggerTime = 0.45f;
+    [SerializeField] private float lyingAngle = 88f;
+    [SerializeField] private float springStiffness = 120f;
+    [SerializeField] private float springDamping = 9f;
+    [SerializeField] private float tipKick = 260f;
+    [SerializeField] private float stunSlideDrag = 1.5f;
+    [SerializeField] private float stunFriction = 0.35f;
+    [SerializeField] private float settleSpeed = 1.5f;
+    [SerializeField] private float maxExtraStun = 1f;
+    [SerializeField] private float hitImmunityTime = 0.6f;
+
     [Header("Audio (drag clip di sini)")]
-    [Tooltip("Dimainkan 1x setiap lompat.")]
     public AudioClip jumpClip;
     [Range(0f, 1f)] public float jumpVolume = 1f;
-    [Tooltip("Clip yang bisa di-loop mulus. Berbunyi selama player berjalan di tanah.")]
     public AudioClip walkLoopClip;
     [Range(0f, 1f)] public float walkVolume = 0.6f;
-    [Tooltip("Kecepatan datar minimum (m/s) agar suara jalan dianggap aktif (mencegah bunyi saat mentok di dinding).")]
     [SerializeField] private float walkSoundMinSpeed = 1f;
 
     [Header("Debug")]
@@ -51,29 +58,50 @@ public class PlayerController : MonoBehaviour
     private CapsuleCollider capsule;
     private Transform cam;
 
-    private PhysicsMaterial groundMat;  // ada friction -> tidak licin di tanah
-    private PhysicsMaterial airMat;     // tanpa friction -> tidak nempel di dinding
+    private PhysicsMaterial groundMat;
+    private PhysicsMaterial airMat;
+    private PhysicsMaterial stunMat;
     private bool usingGroundMat;
 
     private Vector2 moveInput;
-    private bool groundContact;         // diisi callback collision, dibaca & di-reset di FixedUpdate
+    private bool groundContact;
     private bool isGrounded;
     private float lastGroundedTime = -10f;
     private float lastJumpPressedTime = -10f;
     private float lastJumpTime = -10f;
     private bool walkSoundOn;
 
+    private bool isStunned;
+    private bool isFalling;
+    private float stunEndTime;
+    private float immuneUntil;
+
+    private Vector3 visualBasePos;
+    private Quaternion visualBaseRot;
+    private Vector3 tipAxisLocal = Vector3.right;
+    private float tipAngle;
+    private float tipVelocity;
+    private float tipTarget;
+
     public bool IsGrounded => isGrounded;
+    public bool IsStunned => isStunned;
 
     private void Awake()
     {
         rb = GetComponent<Rigidbody>();
         capsule = GetComponent<CapsuleCollider>();
 
+        if (visual == null && transform.childCount > 0) visual = transform.GetChild(0);
+        if (visual != null)
+        {
+            visualBasePos = visual.localPosition;
+            visualBaseRot = visual.localRotation;
+        }
+
         rb.constraints = RigidbodyConstraints.FreezeRotation;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
         rb.collisionDetectionMode = CollisionDetectionMode.Continuous;
-        rb.sleepThreshold = 0f; // PENTING: rigidbody yang "tidur" tidak mengirim OnCollisionStay
+        rb.sleepThreshold = 0f;
 
         groundMat = new PhysicsMaterial("PlayerGround")
         {
@@ -87,6 +115,12 @@ public class PlayerController : MonoBehaviour
             frictionCombine = PhysicsMaterialCombine.Minimum,
             bounceCombine = PhysicsMaterialCombine.Minimum
         };
+        stunMat = new PhysicsMaterial("PlayerStun")
+        {
+            dynamicFriction = stunFriction, staticFriction = stunFriction,
+            frictionCombine = PhysicsMaterialCombine.Minimum,
+            bounceCombine = PhysicsMaterialCombine.Minimum
+        };
         capsule.sharedMaterial = airMat;
     }
 
@@ -97,7 +131,6 @@ public class PlayerController : MonoBehaviour
 
     private void OnDisable()
     {
-        // AudioHelper bersifat DontDestroyOnLoad, jadi loop harus dimatikan manual
         SetWalkSound(false);
     }
 
@@ -106,8 +139,7 @@ public class PlayerController : MonoBehaviour
         var kb = Keyboard.current;
         if (kb == null) return;
 
-        // Diblokir (READY/GO, End game, modal): semua input gerak diabaikan
-        if (!isMoving)
+        if (!isMoving || isStunned)
         {
             moveInput = Vector2.zero;
             return;
@@ -123,22 +155,49 @@ public class PlayerController : MonoBehaviour
 
     private void FixedUpdate()
     {
-        // --- Status tanah (hasil callback collision dari step fisika sebelumnya) ---
-        isGrounded = groundContact && Time.time - lastJumpTime > 0.15f; // abaikan sesaat setelah lompat
+        if (isStunned)
+        {
+            isGrounded = groundContact;
+            groundContact = false;
+
+            Vector3 v = rb.linearVelocity;
+            if (v.y < 0f)
+                v += Vector3.up * Physics.gravity.y * (fallGravityMultiplier - 1f) * Time.fixedDeltaTime;
+            if (isGrounded)
+            {
+                float k = Mathf.Max(0f, 1f - stunSlideDrag * Time.fixedDeltaTime);
+                v.x *= k;
+                v.z *= k;
+            }
+            rb.linearVelocity = v;
+
+            bool timeUp = Time.time >= stunEndTime;
+            if (isFalling)
+            {
+                float flatSpeed = new Vector2(v.x, v.z).magnitude;
+                bool settled = flatSpeed < settleSpeed && isGrounded;
+                if (timeUp && (settled || Time.time >= stunEndTime + maxExtraStun)) EndStun();
+            }
+            else if (timeUp)
+            {
+                EndStun();
+            }
+            return;
+        }
+
+        isGrounded = groundContact && Time.time - lastJumpTime > 0.15f;
         groundContact = false;
         if (isGrounded) lastGroundedTime = Time.time;
         SetFriction(isGrounded);
 
-        // --- Arah gerak relatif kamera ---
         Vector3 camForward = cam.forward; camForward.y = 0f; camForward.Normalize();
         Vector3 camRight = cam.right;     camRight.y = 0f;   camRight.Normalize();
         Vector3 moveDir = camForward * moveInput.y + camRight * moveInput.x;
         bool hasInput = moveDir.sqrMagnitude > 0.001f;
 
-        // --- Horizontal ---
         Vector3 vel = rb.linearVelocity;
         Vector3 horizontal = new Vector3(vel.x, 0f, vel.z);
-        float actualFlatSpeed = horizontal.magnitude; // kecepatan nyata (sebelum diubah), untuk suara jalan
+        float actualFlatSpeed = horizontal.magnitude;
         float accel = hasInput
             ? (isGrounded ? groundAcceleration : airAcceleration)
             : (isGrounded ? groundDeceleration : airDeceleration);
@@ -147,13 +206,12 @@ public class PlayerController : MonoBehaviour
         vel.x = horizontal.x;
         vel.z = horizontal.z;
 
-        // --- Jump ---
         bool canJump = Time.time - lastGroundedTime <= coyoteTime;
         bool wantsJump = Time.time - lastJumpPressedTime <= jumpBufferTime;
         if (canJump && wantsJump)
         {
             vel.y = Mathf.Sqrt(2f * -Physics.gravity.y * jumpHeight);
-            vel.x *= airSpeedMultiplier; // momentum maju saat lepas landas ikut berkurang
+            vel.x *= airSpeedMultiplier;
             vel.z *= airSpeedMultiplier;
             lastJumpPressedTime = -10f;
             lastGroundedTime = -10f;
@@ -161,7 +219,6 @@ public class PlayerController : MonoBehaviour
             isGrounded = false;
             SetFriction(false);
 
-            // Audio: lompat 1x
             if (AudioHelper.Instance != null)
                 AudioHelper.Instance.PlaySFX(jumpClip, jumpVolume);
         }
@@ -171,16 +228,32 @@ public class PlayerController : MonoBehaviour
 
         rb.linearVelocity = vel;
 
-        // --- Audio: jalan (loop) aktif hanya saat di tanah, ada input, dan benar-benar bergerak ---
         bool walking = isGrounded && hasInput && actualFlatSpeed >= walkSoundMinSpeed;
         SetWalkSound(walking);
 
-        // --- Rotasi badan ---
         if (hasInput)
         {
             Quaternion targetRot = Quaternion.LookRotation(moveDir, Vector3.up);
             rb.MoveRotation(Quaternion.RotateTowards(rb.rotation, targetRot, turnSpeed * Time.fixedDeltaTime));
         }
+    }
+
+    private void LateUpdate()
+    {
+        if (visual == null) return;
+
+        float target = isStunned ? tipTarget : 0f;
+        float dt = Time.deltaTime;
+        tipVelocity += (springStiffness * (target - tipAngle) - springDamping * tipVelocity) * dt;
+        tipAngle += tipVelocity * dt;
+        tipAngle = Mathf.Clamp(tipAngle, -15f, lyingAngle + 25f);
+
+        Quaternion rot = Quaternion.AngleAxis(tipAngle, tipAxisLocal);
+        Vector3 pivot = capsule.center + Vector3.down * (capsule.height * 0.5f);
+        float lift = capsule.radius * Mathf.Sin(Mathf.Clamp(tipAngle, 0f, 90f) * Mathf.Deg2Rad);
+
+        visual.localRotation = rot * visualBaseRot;
+        visual.localPosition = pivot + rot * (visualBasePos - pivot) + Vector3.up * lift;
     }
 
     private void OnCollisionEnter(Collision c) => EvaluateContacts(c);
@@ -190,7 +263,6 @@ public class PlayerController : MonoBehaviour
     {
         for (int i = 0; i < c.contactCount; i++)
         {
-            // normal.y ≈ 1 berarti permukaan datar di bawah kaki
             if (c.GetContact(i).normal.y >= minGroundNormalY)
             {
                 groundContact = true;
@@ -215,5 +287,50 @@ public class PlayerController : MonoBehaviour
 
         if (on) AudioHelper.Instance.PlayLoop(walkLoopClip, walkVolume, 0.05f);
         else    AudioHelper.Instance.StopLoop(walkLoopClip, 0.1f);
+    }
+
+    public bool ApplyKnockback(Vector3 launchVelocity, float stunDuration, float strength)
+    {
+        if (isStunned || Time.time < immuneUntil) return false;
+
+        isStunned = true;
+        isFalling = strength >= fallStrengthThreshold;
+        lastJumpPressedTime = -10f;
+        lastGroundedTime = -10f;
+        moveInput = Vector2.zero;
+
+        if (isFalling)
+        {
+            stunEndTime = Time.time + stunDuration;
+            tipTarget = lyingAngle;
+            tipVelocity = tipKick * (0.5f + Mathf.Clamp01(launchVelocity.magnitude / 20f));
+        }
+        else
+        {
+            float t = fallStrengthThreshold > 0f ? Mathf.Clamp01(strength / fallStrengthThreshold) : 1f;
+            stunEndTime = Time.time + staggerTime;
+            tipTarget = Mathf.Lerp(staggerAngleMin, staggerAngleMax, t);
+            tipVelocity = tipKick * 0.4f;
+        }
+
+        SetWalkSound(false);
+        usingGroundMat = false;
+        capsule.sharedMaterial = stunMat;
+
+        Vector3 flat = new Vector3(launchVelocity.x, 0f, launchVelocity.z);
+        Vector3 dir = flat.sqrMagnitude > 0.001f ? flat.normalized : transform.forward;
+        tipAxisLocal = transform.InverseTransformDirection(Vector3.Cross(Vector3.up, dir)).normalized;
+
+        rb.linearVelocity = launchVelocity;
+        return true;
+    }
+
+    private void EndStun()
+    {
+        isStunned = false;
+        isFalling = false;
+        immuneUntil = Time.time + hitImmunityTime;
+        usingGroundMat = true;
+        SetFriction(false);
     }
 }

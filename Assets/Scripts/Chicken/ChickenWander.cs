@@ -219,15 +219,12 @@ public class ChickenWander : MonoBehaviour
     {
         if (state != State.Carried) return;
 
-        transform.SetParent(homeParent, true);
+        DetachFromCarrier();
 
         Vector3 flat = new Vector3(velocity.x, 0f, velocity.z);
         if (flat.sqrMagnitude > 0.001f)
             transform.rotation = Quaternion.LookRotation(flat.normalized, Vector3.up);
 
-        SetCollidersEnabled(true);
-        rb.isKinematic = false;
-        rb.interpolation = RigidbodyInterpolation.Interpolate;
         rb.mass = thrownMass;
         rb.linearVelocity = velocity;
 
@@ -241,6 +238,29 @@ public class ChickenWander : MonoBehaviour
         // Audio: kepak sayap 1x saat dilempar
         if (AudioHelper.Instance != null)
             AudioHelper.Instance.PlaySFX(flapClip, flapVolume);
+    }
+
+    public void Drop()
+    {
+        if (state != State.Carried) return;
+
+        DetachFromCarrier();
+        rb.linearVelocity = Vector3.zero;
+        rb.angularVelocity = Vector3.zero;
+        state = State.Wander;
+        groundContact = false;
+        landedOnGround = false;
+        panicTimer = 0f;
+        StartWalking(true);
+    }
+
+    private void DetachFromCarrier()
+    {
+        transform.SetParent(homeParent, true);
+        SetCollidersEnabled(true);
+        rb.isKinematic = false;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
+        rb.mass = mass;
     }
 
     /// <summary>Dipanggil ChickenPen saat ayam sudah resmi masuk kandang. Ayam tidak bisa diangkat lagi dan tetap di dalam.</summary>
