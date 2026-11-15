@@ -1,18 +1,18 @@
-using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 /// <summary>
 /// Modal hasil akhir. Pasang di GameObject AlertModal (HARUS aktif), bukan di Content.
-/// Struktur:  AlertModal (script ini) > Content (default NONAKTIF) > Background + ResultModal (StarText, tombol)
+/// Struktur:  AlertModal (script ini) > Content (default NONAKTIF) > Background + ResultModal (Stars, tombol)
 /// Alur: GameHUD selesai menampilkan End Game Text -> Content diaktifkan -> bintang dihitung dan ditampilkan.
 /// </summary>
 public class ModalAlert : MonoBehaviour
 {
     private const int MaxStars = 3;
-    
+
     [Header("Level")]
-    [Tooltip("ID level scene ini (1 atau 2). Dipakai sebagai kunci penyimpanan bintang.")]
+    [Tooltip("ID level scene ini (1 sampai 4). Dipakai sebagai kunci penyimpanan bintang.")]
     [SerializeField] private int levelId = 1;
 
     [Header("Referensi (kosongkan untuk dicari otomatis)")]
@@ -22,9 +22,11 @@ public class ModalAlert : MonoBehaviour
     [Header("Modal")]
     [Tooltip("Objek Content (anak AlertModal) yang berisi Background dan ResultModal. Default nonaktif.")]
     [SerializeField] private GameObject content;
-    [SerializeField] private TMP_Text starText;
-    [Tooltip("{0} = jumlah bintang, {1} = bintang maksimal.")]
-    [SerializeField] private string starFormat = "Star: {0}/{1}";
+
+    [Header("Bintang (drag 3 Image, urut dari kiri)")]
+    [SerializeField] private Image[] stars = new Image[MaxStars];
+    [SerializeField] private Sprite starOnSprite;   // bintang terang (diraih)
+    [SerializeField] private Sprite starOffSprite;  // bintang burem (belum diraih)
 
     [Header("Syarat Bintang (persen ayam masuk kandang)")]
     [Range(0f, 1f)] [SerializeField] private float oneStarPercent = 0.5f;   // >= 50%  -> 1 bintang
@@ -70,8 +72,7 @@ public class ModalAlert : MonoBehaviour
 
         SaveData.SaveScore(levelId, starCount);
 
-        if (starText != null)
-            starText.text = string.Format(starFormat, starCount, MaxStars);
+        ApplyStars(starCount);
 
         if (content != null) content.SetActive(true);
 
@@ -85,6 +86,18 @@ public class ModalAlert : MonoBehaviour
 
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
+    }
+
+    private void ApplyStars(int earnedCount)
+    {
+        if (stars == null) return;
+
+        for (int i = 0; i < stars.Length; i++)
+        {
+            if (stars[i] == null) continue;
+
+            stars[i].sprite = i < earnedCount ? starOnSprite : starOffSprite;
+        }
     }
 
     private int CalculateStars(int point, int total, out float percent)
