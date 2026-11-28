@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem; // New Input System
 
@@ -6,6 +7,7 @@ using UnityEngine.InputSystem; // New Input System
 /// - E (tidak membawa ayam)  : angkat ayam terdekat dalam jarak Pickup Radius -> ayam di atas kepala player
 /// - E (sedang membawa ayam) : lempar melengkung (parabola) ke arah kamera
 /// Selama membawa ayam, tidak bisa mengambil ayam lain.
+/// PlayerAnimation memakai IsCarrying (set Carry Idle/Run/Jump) dan event OnThrow (animasi Throw).
 /// </summary>
 [RequireComponent(typeof(Rigidbody))]
 public class ChickenCarrier : MonoBehaviour
@@ -21,19 +23,16 @@ public class ChickenCarrier : MonoBehaviour
     [Tooltip("Sudut lemparan ke atas (derajat). 45 = paling jauh, 30-40 = seperti tendangan bola.")]
     [Range(5f, 80f)]
     [SerializeField] private float throwAngle = 40f;
+    [Tooltip("Jeda (detik) antara menekan E dan ayam benar-benar dilempar. Default = 1 detik.")]
+    [SerializeField] private float throwDelay = 1f;
 
     [Header("Audio (drag clip di sini)")]
     [Tooltip("Dimainkan 1x setiap melempar ayam.")]
     public AudioClip throwClip;
     [Range(0f, 1f)] public float throwVolume = 1f;
 
-    [Header("Catch Animation")]
-    [Tooltip("Tinggi ayam dari kaki player: di bawah nilai ini = Down.")]
-    [SerializeField] private float catchDownMaxHeight = 0.6f;
-    [Tooltip("Di bawah nilai ini = Mid, di atasnya = Up.")]
-    [SerializeField] private float catchMidMaxHeight = 1.4f;
-
-    public event System.Action<int> OnCatch; 
+    /// <summary>Dipanggil setiap kali ayam dilempar (dipakai PlayerAnimation untuk animasi Throw).</summary>
+    public event System.Action OnThrow;
 
     [Header("Debug")]
     [SerializeField] private bool showDebug = true;
@@ -42,6 +41,7 @@ public class ChickenCarrier : MonoBehaviour
     private Transform holdPoint;
     private ChickenWander carried;
     private readonly Collider[] overlapBuffer = new Collider[32];
+    private bool isThrowing;
 
     public bool IsCarrying => carried != null;
 
@@ -65,8 +65,20 @@ public class ChickenCarrier : MonoBehaviour
         var kb = Keyboard.current;
         if (kb == null || !kb.eKey.wasPressedThisFrame) return;
 
-        if (IsCarrying) ThrowChicken();
-        else TryPickUp();
+        if (IsCarrying)
+        {
+            if (!isThrowing)
+            {
+                isThrowing = true;
+                // Animasi throw segera dimulai saat tombol E ditekan
+                OnThrow?.Invoke();
+                StartCoroutine(ThrowWithDelay());
+            }
+        }
+        else
+        {
+            TryPickUp();
+        }
     }
 
     private void TryPickUp()
@@ -88,14 +100,8 @@ public class ChickenCarrier : MonoBehaviour
 
         if (best == null) return;
 
-        // Hitung tipe catch dari tinggi ayam relatif terhadap kaki player
-        float feetY = GetComponent<Collider>().bounds.min.y;
-        float rel = best.transform.position.y - feetY;
-        int type = rel < catchDownMaxHeight ? 0 : (rel < catchMidMaxHeight ? 1 : 2);
-
         best.PickUp(holdPoint);
         carried = best;
-        OnCatch?.Invoke(type);
     }
 
     private void ThrowChicken()
@@ -117,6 +123,17 @@ public class ChickenCarrier : MonoBehaviour
         // Audio: lempar 1x
         if (AudioHelper.Instance != null)
             AudioHelper.Instance.PlaySFX(throwClip, throwVolume);
+    }
+
+    /// <summary>
+    /// Jeda sebelum melempar ayam setelah tombol E ditekan.
+    /// Selama jeda berlangsung, tombol E tidak memicu throw lagi (mencegah double throw).
+    /// </summary>
+    private IEnumerator ThrowWithDelay()
+    {
+        yield return new WaitForSeconds(throwDelay);
+        ThrowChicken();
+        isThrowing = false;
     }
 
     public void DropChicken()

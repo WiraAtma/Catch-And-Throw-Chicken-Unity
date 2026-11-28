@@ -25,26 +25,32 @@ public class BombTrap : MonoBehaviour
     [Header("Hitungan Sebelum Meledak")]
     [SerializeField] private float riseHeight = 1.2f;
     [SerializeField] private float riseDuration = 0.6f;  // lama animasi naik
-    [Tooltip("Waktu dari diinjak sampai animasi meledak + knockback terjadi. Contoh: 3 = detik ke-3.")]
-    [SerializeField] private float fuseTime = 3f;
+    [Tooltip("Durasi animasi siap siap meledak berjalan sebelum knockback. Default = 1 detik.")]
+    [SerializeField] private float fuseTime = 1f;
 
     [Header("Ledakan")]
     [SerializeField] private float explosionRadius = 4f;
     [Tooltip("Kalau aktif, semua player di dalam radius pasti kena. Kalau tidak, kekuatan menurun menuju tepi.")]
     [SerializeField] private bool guaranteedHitInRadius = true;
-    [SerializeField] private float maxKnockSpeed = 24f;  // di dekat pusat
-    [SerializeField] private float minKnockSpeed = 12f;  // di tepi radius
-    [SerializeField] private float upRatio = 0.7f;
+    [SerializeField] private float maxKnockSpeed = 12f;  // di dekat pusat (diturunkan agar tidak terlalu kuat)
+    [SerializeField] private float minKnockSpeed = 6f;   // di tepi radius (diturunkan agar tidak terlalu kuat)
+    [SerializeField] private float upRatio = 0.5f;       // sedikit diturunkan agar lemparan tidak terlalu tinggi
     [SerializeField] private float minStun = 1.2f;
     [SerializeField] private float maxStun = 2.0f;
 
+    [Tooltip("Jeda (detik) antara animasi meledak diputar dan fungsi knockback dijalankan. Default = 1 detik.")]
+    [SerializeField] private float knockbackDelay = 1f;
+
     [Header("Respawn")]
     [SerializeField] private float respawnDelay = 20f;
+    [Tooltip("Jeda (detik) setelah bom respawn sebelum bisa meledak lagi. Mencegah bom meledak berkali-kali saat player masih berdiri di atasnya. Default = 1 detik.")]
+    [SerializeField] private float rearmCooldown = 1f;
 
     private Collider triggerCollider;
     private PlayableGraph graph;
     private State state = State.Idle;
     private Vector3 visualStartLocalPos;
+    private float lastExplodeTime = -10f;
 
     private void Awake()
     {
@@ -75,6 +81,8 @@ public class BombTrap : MonoBehaviour
     {
         if (state != State.Idle) return;
         if (other.GetComponentInParent<PlayerController>() == null) return;
+        // Mencegah bom meledak berkali-kali saat player masih berdiri di atasnya setelah respawn
+        if (Time.time - lastExplodeTime < rearmCooldown) return;
 
         StartCoroutine(BombRoutine());
     }
@@ -83,13 +91,10 @@ public class BombTrap : MonoBehaviour
     {
         state = State.Armed;
 
-        // Hitungan dimulai dari sini (saat diinjak)
-        float countdownStart = Time.time;
-
         // 1) Naik sambil tetap idle
         Vector3 start = visualStartLocalPos;
         Vector3 end = start + Vector3.up * riseHeight;
-        float riseTime = Mathf.Min(riseDuration, fuseTime);
+        float riseTime = Mathf.Min(riseDuration, 1f); // naik cepat, tidak menunggu fuseTime
 
         float t = 0f;
         while (t < riseTime)
@@ -100,20 +105,23 @@ public class BombTrap : MonoBehaviour
         }
         visual.localPosition = end;
 
-        // 2) Tunggu sampai detik fuseTime (bom tetap idle di atas)
-        float explodeTime = countdownStart + fuseTime;
-        while (Time.time < explodeTime)
-            yield return null;
-
-        // 3) Animasi meledak + knockback di saat yang sama
+        // 2) Animasi siap siap meledak dimulai segera setelah naik
         Play(explodeClip);
+
+        // 3) Tunggu fuseTime (animasi siap meledak berjalan, default 1 detik)
+        yield return new WaitForSeconds(fuseTime);
+
+        // 4) Tunggu knockbackDelay sebelum knockback benar-benar jalan (default 1 detik)
+        yield return new WaitForSeconds(knockbackDelay);
         Explode();
 
-        // 4) Tunggu animasi ledakan selesai
+        // 5) Tunggu sisa animasi ledakan selesai (kalau clip lebih lama dari delay)
         float explodeDuration = explodeClip != null ? explodeClip.length : 0.5f;
-        yield return new WaitForSeconds(explodeDuration);
+        float remainingDelay = explodeDuration - knockbackDelay;
+        if (remainingDelay > 0f)
+            yield return new WaitForSeconds(remainingDelay);
 
-        // 5) Hilang sementara: stop animasi dulu, lalu scale 0
+        // 6) Hilang sementara: stop animasi dulu, lalu scale 0
         state = State.Cooldown;
         triggerCollider.enabled = false;
         if (graph.IsValid()) graph.Destroy();
@@ -121,7 +129,7 @@ public class BombTrap : MonoBehaviour
 
         yield return new WaitForSeconds(respawnDelay);
 
-        // 6) Muncul lagi: posisi awal, scale 1, idle
+        // 7) Muncul lagi: posisi awal, scale 1, idle
         visual.localPosition = visualStartLocalPos;
         visual.localScale = Vector3.one;
         triggerCollider.enabled = true;
@@ -131,6 +139,8 @@ public class BombTrap : MonoBehaviour
 
     private void Explode()
     {
+        lastExplodeTime = Time.time;
+
         Vector3 center = visual.position;
         var hitPlayers = new HashSet<PlayerController>();
 
@@ -139,10 +149,17 @@ public class BombTrap : MonoBehaviour
             var player = col.GetComponentInParent<PlayerController>();
             if (player == null || !hitPlayers.Add(player)) continue;
 
+            // Arah knockback selalu menjauh dari pusat bom
             Vector3 dir = player.transform.position - center;
-            float dist = dir.magnitude;
             dir.y = 0f;
-            if (dir.sqrMagnitude < 0.01f) dir = transform.forward;
+            float dist = dir.magnitude;
+
+            // Jika player tepat di pusat bom, gunakan arah default yang menjauh
+            if (dist < 0.01f)
+            {
+                dir = Vector3.forward; // arah default world-space, konsisten
+                dist = 0f;
+            }
             dir.Normalize();
 
             float falloff = 1f - Mathf.Clamp01(dist / explosionRadius); // 1 = pusat, 0 = tepi

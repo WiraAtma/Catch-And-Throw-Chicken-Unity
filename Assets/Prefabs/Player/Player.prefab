@@ -216,10 +216,9 @@ MonoBehaviour:
   holdOffset: {x: 0, y: 1.5, z: 0}
   throwSpeed: 10
   throwAngle: 40
+  throwDelay: 1
   throwClip: {fileID: 8300000, guid: bdef0f0bc75a15f48afca9710186b223, type: 3}
   throwVolume: 1
-  catchDownMaxHeight: 0.6
-  catchMidMaxHeight: 1.4
   showDebug: 0
 --- !u!114 &7686582604706773930
 MonoBehaviour:
@@ -255,15 +254,16 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7b0831e4a61012740934281ee363c681, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerAnimator
-  idleClip: {fileID: 7741581369350641544, guid: 49cbfbaf128f95740b9fc64f90232509, type: 3}
-  runClip: {fileID: -675232276030820687, guid: 49cbfbaf128f95740b9fc64f90232509, type: 3}
-  jumpClip: {fileID: -4312527758345160908, guid: 49cbfbaf128f95740b9fc64f90232509, type: 3}
-  catchDownClip: {fileID: 92860799790021985, guid: 49cbfbaf128f95740b9fc64f90232509, type: 3}
-  catchMidClip: {fileID: 2853612137156749863, guid: 49cbfbaf128f95740b9fc64f90232509, type: 3}
-  catchUpClip: {fileID: -9188238456054062987, guid: 49cbfbaf128f95740b9fc64f90232509, type: 3}
+  idleClip: {fileID: -623603649343465320, guid: 09ab1eca3f107c34aac401203cdf3d39, type: 3}
+  runClip: {fileID: -623603649343465320, guid: 97918e3535d8462449871c1696281e6b, type: 3}
+  jumpClip: {fileID: -623603649343465320, guid: 7f4bca9e4db2263459a42ba2329c6995, type: 3}
+  carryIdleClip: {fileID: 8908065632248555022, guid: 07a778a97ebedc04d88f6768b87d07d8, type: 3}
+  carryRunClip: {fileID: -3288423607171860237, guid: 39386e14816893a45a102dcb6d403b43, type: 3}
+  carryJumpClip: {fileID: 8908065632248555022, guid: 07a778a97ebedc04d88f6768b87d07d8, type: 3}
+  throwClip: {fileID: 8426610128321796959, guid: 1bf6570b1beea194ab9865666aaf27f5, type: 3}
   upperBodyMask: {fileID: 0}
-  catchSpeed: 1
-  catchFadeTime: 0.1
+  throwSpeed: 1
+  throwFadeTime: 0.08
   fadeTime: 0.12
   runThreshold: 0.5
   runReferenceSpeed: 6

@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 
 public class KnockbackObstacle : MonoBehaviour
@@ -17,6 +18,10 @@ public class KnockbackObstacle : MonoBehaviour
     [SerializeField] private float upRatio = 0.25f;
     [SerializeField] private float minStun = 0.8f;
     [SerializeField] private float maxStun = 1.6f;
+
+    [Header("Delay Knockback")]
+    [Tooltip("Jeda (detik) antara trigger dan fungsi knockback berjalan. Default = 1 detik.")]
+    [SerializeField] private float knockbackDelay = 1f;
 
     private Vector3 lastPos;
     private Quaternion lastRot;
@@ -46,12 +51,22 @@ public class KnockbackObstacle : MonoBehaviour
     private void OnCollisionEnter(Collision c)
     {
         Vector3 point = c.contactCount > 0 ? c.GetContact(0).point : c.transform.position;
-        TryHit(c.collider, point);
+        StartCoroutine(HitWithDelay(c.collider, point));
     }
 
     private void OnTriggerEnter(Collider other)
     {
-        TryHit(other, other.ClosestPoint(transform.position));
+        StartCoroutine(HitWithDelay(other, other.ClosestPoint(transform.position)));
+    }
+
+    /// <summary>
+    /// Menunda eksekusi knockback sesuai knockbackDelay.
+    /// Animasi / efek visual boleh diputar sebelum menunggu ini selesai.
+    /// </summary>
+    private IEnumerator HitWithDelay(Collider col, Vector3 point)
+    {
+        yield return new WaitForSeconds(knockbackDelay);
+        TryHit(col, point);
     }
 
     private void TryHit(Collider col, Vector3 point)
