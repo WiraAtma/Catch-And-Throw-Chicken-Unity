@@ -36,6 +36,10 @@ public class ModalAlert : MonoBehaviour
     [Header("Scene")]
     [SerializeField] private string menuSceneName = "LevelSelect";
 
+    [Header("Audio Hasil")]
+    [SerializeField] private AudioClip winAudioClip;
+    [SerializeField] private AudioClip failedAudioClip;
+
     [Header("Hasil (dipantau di Inspector)")]
     public int starCount;
     [Range(0f, 1f)] public float resultPercent;
@@ -69,6 +73,10 @@ public class ModalAlert : MonoBehaviour
     public void Show()
     {
         starCount = CalculateStars(statistic.point, statistic.totalChickens, out resultPercent);
+
+        AudioClip resultClip = starCount > 0 ? winAudioClip : failedAudioClip;
+        if (resultClip != null && AudioHelper.Instance != null)
+            AudioHelper.Instance.PlaySFX(resultClip);
 
         SaveData.SaveScore(levelId, starCount);
 

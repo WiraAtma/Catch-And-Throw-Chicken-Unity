@@ -85,6 +85,7 @@ public class PlayerController : MonoBehaviour
 
     public bool IsGrounded => isGrounded;
     public bool IsStunned => isStunned;
+    public event System.Action InteractPressed;
 
     private void Awake()
     {
@@ -138,6 +139,11 @@ public class PlayerController : MonoBehaviour
     {
         var kb = Keyboard.current;
         if (kb == null) return;
+
+        // Interaksi diproses terpisah dari gerakan agar tetap berfungsi saat diam,
+        // stun, atau gerakan dikunci oleh UI.
+        if (kb.eKey.wasPressedThisFrame)
+            InteractPressed?.Invoke();
 
         if (!isMoving || isStunned)
         {

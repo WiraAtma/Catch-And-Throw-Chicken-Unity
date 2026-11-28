@@ -115,6 +115,11 @@ public class BombTrap : MonoBehaviour
         yield return new WaitForSeconds(knockbackDelay);
         Explode();
 
+        // Bom langsung masuk cooldown saat ledakan diproses. Jangan tunggu animasi
+        // selesai untuk mematikan trigger, supaya tidak bisa meng-arm ulang.
+        state = State.Cooldown;
+        triggerCollider.enabled = false;
+
         // 5) Tunggu sisa animasi ledakan selesai (kalau clip lebih lama dari delay)
         float explodeDuration = explodeClip != null ? explodeClip.length : 0.5f;
         float remainingDelay = explodeDuration - knockbackDelay;
@@ -122,8 +127,6 @@ public class BombTrap : MonoBehaviour
             yield return new WaitForSeconds(remainingDelay);
 
         // 6) Hilang sementara: stop animasi dulu, lalu scale 0
-        state = State.Cooldown;
-        triggerCollider.enabled = false;
         if (graph.IsValid()) graph.Destroy();
         visual.localScale = Vector3.zero;
 
@@ -144,7 +147,7 @@ public class BombTrap : MonoBehaviour
         Vector3 center = visual.position;
         var hitPlayers = new HashSet<PlayerController>();
 
-        foreach (var col in Physics.OverlapSphere(center, explosionRadius))
+        foreach (var col in Physics.OverlapSphere(center, explosionRadius, Physics.AllLayers, QueryTriggerInteraction.Ignore))
         {
             var player = col.GetComponentInParent<PlayerController>();
             if (player == null || !hitPlayers.Add(player)) continue;
@@ -153,6 +156,10 @@ public class BombTrap : MonoBehaviour
             Vector3 dir = player.transform.position - center;
             dir.y = 0f;
             float dist = dir.magnitude;
+
+            // OverlapSphere bisa menemukan collider karakter meski titik tengah
+            // Player sudah di luar radius. Pastikan jarak Player sendiri masih masuk.
+            if (dist > explosionRadius) continue;
 
             // Jika player tepat di pusat bom, gunakan arah default yang menjauh
             if (dist < 0.01f)

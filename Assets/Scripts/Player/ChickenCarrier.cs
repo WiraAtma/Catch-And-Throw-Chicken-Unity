@@ -39,6 +39,7 @@ public class ChickenCarrier : MonoBehaviour
 
     private Transform cam;
     private Transform holdPoint;
+    private PlayerController playerController;
     private ChickenWander carried;
     private readonly Collider[] overlapBuffer = new Collider[32];
     private bool isThrowing;
@@ -51,6 +52,18 @@ public class ChickenCarrier : MonoBehaviour
         holdPoint = go.transform;
         holdPoint.SetParent(transform, false);
         holdPoint.localPosition = holdOffset;
+        playerController = GetComponent<PlayerController>();
+    }
+
+    private void OnEnable()
+    {
+        if (playerController == null) playerController = GetComponent<PlayerController>();
+        if (playerController != null) playerController.InteractPressed += HandleInteractPressed;
+    }
+
+    private void OnDisable()
+    {
+        if (playerController != null) playerController.InteractPressed -= HandleInteractPressed;
     }
 
     private void Start()
@@ -61,10 +74,10 @@ public class ChickenCarrier : MonoBehaviour
     private void Update()
     {
         holdPoint.localPosition = holdOffset; // supaya perubahan di Inspector langsung terlihat
+    }
 
-        var kb = Keyboard.current;
-        if (kb == null || !kb.eKey.wasPressedThisFrame) return;
-
+    private void HandleInteractPressed()
+    {
         if (IsCarrying)
         {
             if (!isThrowing)
@@ -132,7 +145,7 @@ public class ChickenCarrier : MonoBehaviour
     private IEnumerator ThrowWithDelay()
     {
         yield return new WaitForSeconds(throwDelay);
-        ThrowChicken();
+        if (carried != null) ThrowChicken();
         isThrowing = false;
     }
 
